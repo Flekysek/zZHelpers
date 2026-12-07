@@ -59,7 +59,7 @@ run.cmd
 
 | Cesta | Účel |
 |-------|------|
-| `zzhelpers/` | Sdílená logika (base64, obrázky, PFX) |
+| `zzhelpers/` | Sdílená logika (base64, obrázky, PFX, DASTA přílohy) |
 | `apps/endpoints/` | Flask endpointy (Blueprints) |
 | `apps/flask_app.py` | Flask REST API (registruje endpointy) |
 | `apps/view/` | View vrstva (Streamlit UI) |

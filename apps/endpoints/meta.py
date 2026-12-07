@@ -26,6 +26,7 @@ _HTML = """<!DOCTYPE html>
   <ul>
     <li><code>GET /api/health</code></li>
     <li><code>POST /api/convert/base64</code> (JSON)</li>
+    <li><code>POST /api/dasta/extract</code> (multipart), <code>POST /api/dasta/decode</code> (JSON)</li>
     <li><code>POST /api/image/reformat</code>, <code>POST /api/image/compress</code> (multipart)</li>
     <li><code>POST /api/pfx/make-self-signed</code> (JSON)</li>
     <li><code>POST /api/pfx/extract</code>, <code>POST /api/pfx/wrap</code>, <code>POST /api/wrap-pfx</code> (multipart)</li>
@@ -53,6 +54,8 @@ def api_index():
                 {"method": "GET", "path": "/", "note": "this HTML page"},
                 {"method": "GET", "path": "/api", "note": "this JSON"},
                 {"method": "POST", "path": "/api/convert/base64"},
+                {"method": "POST", "path": "/api/dasta/extract", "note": "base64 prilohy z DASTA obalky"},
+                {"method": "POST", "path": "/api/dasta/decode", "note": "DASTA text nebo holy base64"},
                 {"method": "POST", "path": "/api/image/reformat"},
                 {"method": "POST", "path": "/api/image/compress"},
                 {"method": "POST", "path": "/api/pfx/make-self-signed"},

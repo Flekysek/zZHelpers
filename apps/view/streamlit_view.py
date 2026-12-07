@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import io
 import os
 
@@ -47,57 +48,175 @@ def _section_header(title: str, subtitle: str) -> None:
     st.caption(subtitle)
 
 
+def _render_blobs(blobs: list, *, key_prefix: str) -> None:
+    for b in blobs:
+        idx = b.get("index", 0)
+        ext = b.get("ext") or "txt"
+        mime = "application/xml" if ext == "xml" else "text/plain"
+        st.markdown(
+            f"**Příloha {idx + 1}** — `{b.get('tag')}`, typ `{b.get('typ') or 'neuvedeno'}`, "
+            f"{fmt_bytes(b.get('size') or 0)}"
+        )
+
+        raw_text = b.get("text")
+        pretty_text = b.get("pretty")
+        if b.get("pretty_error"):
+            st.warning(b["pretty_error"])
+
+        shown = pretty_text or raw_text
+        if shown is None:
+            st.info("Obsah není text — stáhni ho jako soubor.")
+        else:
+            st.text_area(
+                "Náhled (naformátováno)" if pretty_text else "Náhled",
+                value=shown,
+                height=320,
+                key=f"{key_prefix}_ta_{idx}",
+            )
+
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            if raw_text is not None:
+                st.download_button(
+                    f"Stáhnout původní .{ext}",
+                    data=raw_text.encode("utf-8"),
+                    file_name=f"priloha{idx + 1}.{ext}",
+                    mime=mime,
+                    use_container_width=True,
+                    key=f"{key_prefix}_raw_{idx}",
+                )
+        with col2:
+            if pretty_text:
+                st.download_button(
+                    f"Stáhnout naformátované .{ext}",
+                    data=pretty_text.encode("utf-8"),
+                    file_name=f"priloha{idx + 1}_formatovane.{ext}",
+                    mime=mime,
+                    use_container_width=True,
+                    key=f"{key_prefix}_pretty_{idx}",
+                )
+        with col3:
+            st.download_button(
+                "Stáhnout binárně",
+                data=base64.b64decode(b.get("data_b64") or ""),
+                file_name=f"priloha{idx + 1}.{ext}",
+                mime="application/octet-stream",
+                use_container_width=True,
+                key=f"{key_prefix}_bin_{idx}",
+            )
+
+
 def page_convert() -> None:
-    _section_header("Convert", "Převod Base64 řetězce na soubor (PDF/PNG/JPG/JPEG).")
+    _section_header("Convert", "Převod Base64 na soubor a vytažení příloh z DASTA obálky.")
 
-    t_pdf, t_png, t_jpg, t_jpeg = st.tabs(["PDF", "PNG", "JPG", "JPEG"])
-    out = "pdf"
-    with t_pdf:
-        out = "pdf"
-    with t_png:
-        out = "png"
-    with t_jpg:
-        out = "jpg"
-    with t_jpeg:
-        out = "jpeg"
+    tab_bin, tab_dasta, tab_text = st.tabs(["⊞ Base64 → soubor", "⊡ DASTA → XML", "⧉ Z textu"])
 
-    b64 = st.text_area("Base64 řetězec", height=180, placeholder="Vlož base64 řetězec nebo data URL…")
+    with tab_bin:
+        out = st.radio(
+            "Formát výstupu",
+            ["pdf", "png", "jpg", "jpeg"],
+            horizontal=True,
+            format_func=str.upper,
+            key="conv_out",
+        )
+        b64 = st.text_area(
+            "Base64 řetězec",
+            height=180,
+            placeholder="Vlož base64 řetězec nebo data URL…",
+            key="conv_b64",
+        )
+        filename = st.text_input("Název souboru (bez přípony)", value="zZToolExport", key="conv_name")
 
-    col1, col2 = st.columns([1, 1])
-    with col1:
-        filename = st.text_input("Název souboru (bez přípony)", value="zZToolExport")
-    with col2:
         mime_map = {
             "pdf": "application/pdf",
             "png": "image/png",
             "jpg": "image/jpeg",
             "jpeg": "image/jpeg",
         }
-        mime = mime_map[out]
 
-    if st.button("Připravit ke stažení", type="primary", use_container_width=True):
-        try:
-            fname = safe_filename(filename, default="zZToolExport")
-            r = requests.post(
-                _api_url("/api/convert/base64"),
-                json={"b64": b64, "out": out, "filename": fname},
-                timeout=20,
-            )
-            if not r.ok:
-                raise ValueError((r.text or "").strip() or "Chyba při dekódování base64.")
+        if st.button("Připravit ke stažení", type="primary", use_container_width=True, key="conv_btn"):
+            try:
+                fname = safe_filename(filename, default="zZToolExport")
+                r = requests.post(
+                    _api_url("/api/convert/base64"),
+                    json={"b64": b64, "out": out, "filename": fname},
+                    timeout=20,
+                )
+                if not r.ok:
+                    raise ValueError((r.text or "").strip() or "Chyba při dekódování base64.")
 
-            data = r.content
-            st.success(f"Dekódováno: {fmt_bytes(len(data))}")
-            dl_name = _extract_filename_from_cd(r.headers.get("Content-Disposition"), f"{fname}.{out}")
-            st.download_button(
-                "Stáhnout",
-                data=data,
-                file_name=dl_name,
-                mime=mime,
-                use_container_width=True,
-            )
-        except Exception as e:
-            st.error(str(e) or "Chyba při dekódování base64.")
+                data = r.content
+                st.success(f"Dekódováno: {fmt_bytes(len(data))}")
+                dl_name = _extract_filename_from_cd(
+                    r.headers.get("Content-Disposition"), f"{fname}.{out}"
+                )
+                st.download_button(
+                    "Stáhnout",
+                    data=data,
+                    file_name=dl_name,
+                    mime=mime_map[out],
+                    use_container_width=True,
+                    key="conv_dl",
+                )
+            except Exception as e:
+                st.error(str(e) or "Chyba při dekódování base64.")
+
+    with tab_dasta:
+        f = st.file_uploader("DASTA soubor (.txt / .xml)", type=["txt", "xml"], key="ext_file")
+        pretty = st.checkbox("Naformátovat XML na řádky", value=True, key="ext_file_pretty")
+        st.caption(
+            "Formátování mění bílé znaky — slouží ke čtení a ručním úpravám, ne k dalšímu odeslání."
+        )
+
+        if st.button("Vytáhnout", type="primary", use_container_width=True, key="ext_file_btn"):
+            try:
+                if not f:
+                    raise ValueError("Nejprve nahraj soubor.")
+                r = requests.post(
+                    _api_url("/api/dasta/extract"),
+                    files={"file": (f.name, f.getvalue(), "application/octet-stream")},
+                    data={"pretty": "1" if pretty else "0"},
+                    timeout=60,
+                )
+                if not r.ok:
+                    raise ValueError((r.text or "").strip() or "Chyba při hledání base64.")
+                st.session_state["ext_file_res"] = r.json()
+            except Exception as e:
+                st.session_state.pop("ext_file_res", None)
+                st.error(str(e) or "Chyba při hledání base64.")
+
+        res = st.session_state.get("ext_file_res")
+        if res:
+            st.success(f"Nalezeno příloh: {res.get('count', 0)}")
+            _render_blobs(res.get("blobs") or [], key_prefix="extf")
+
+    with tab_text:
+        txt = st.text_area(
+            "Obsah DASTA nebo samotný base64",
+            height=200,
+            placeholder="Vlož celý soubor, jen řádek s <dsip:ktext…>, nebo holý base64…",
+            key="ext_text",
+        )
+        pretty_t = st.checkbox("Naformátovat XML na řádky", value=True, key="ext_text_pretty")
+
+        if st.button("Dekódovat", type="primary", use_container_width=True, key="ext_text_btn"):
+            try:
+                r = requests.post(
+                    _api_url("/api/dasta/decode"),
+                    json={"text": txt, "pretty": pretty_t},
+                    timeout=60,
+                )
+                if not r.ok:
+                    raise ValueError((r.text or "").strip() or "Chyba při dekódování.")
+                st.session_state["ext_text_res"] = r.json()
+            except Exception as e:
+                st.session_state.pop("ext_text_res", None)
+                st.error(str(e) or "Chyba při dekódování.")
+
+        res_t = st.session_state.get("ext_text_res")
+        if res_t:
+            st.success(f"Nalezeno příloh: {res_t.get('count', 0)}")
+            _render_blobs(res_t.get("blobs") or [], key_prefix="extt")
 
 
 def page_compress() -> None:
